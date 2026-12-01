@@ -203,7 +203,8 @@ contains
     integer(kind=i_def) :: k, j, df, k_blend
     real(kind=r_bl) :: pnonl, i1, e1, e2, gamma1, gamma2, cdr10m, cdr10m_neut,&
          du_1, cq_cm_1, tau_land_star, tau_ssi_star, fb_surf, fland,           &
-         tau_land_loc, tau_ssi_loc, cd10m_neut
+         tau_land_loc, tau_ssi_loc, cd10m_neut,                                &
+         r_sq, r_sq_up, dtau, dtau_up, dtau0
     real(kind=r_bl), dimension(0:bl_levels-1) :: tau_star, cq_cm, du_star,     &
          du_nt, tau_loc, dtr_rhodz, rhokm_sp, du_bl_sp, rdz_sp, fd_impl_part_sp
 
@@ -309,6 +310,22 @@ contains
                           * rdz_sp(k)
       end do
 
+      ! Update explicit turbulent fluxes for TOFD using predictor X*
+      ! Save surface stress increment dtau0 for Jules land surface block
+      dtau_up = 0.0_r_bl
+      r_sq_up = 0.0_r_bl
+      do k = bl_levels-1, 0, -1
+        r_sq = (height_w1(map_w1(df) + k) + planet_radius)**2
+        dtau = (r_sq_up * dtau_up - timestep * fd_impl_part_sp(k) * du_star(k) &
+               / dtr_rhodz(k)) / r_sq
+        if (k >= 1) then
+          tau_loc(k) = tau_loc(k) + dtau
+        end if
+        dtau_up = dtau
+        r_sq_up = r_sq
+      end do
+      dtau0 = dtau
+
       call matrix_sweep(du_bl_sp, du_1, cq_cm, cq_cm_1, df, gamma1, gamma2,    &
                         height_w1, dtr_rhodz, tau_loc, du_nt,rhokm_sp,rdz_sp,  &
                         k_blend, ndf_w1, undf_w1, map_w1, fd_impl_part_sp)
@@ -318,7 +335,8 @@ contains
       !================================================================
       if (fland > 0.0_r_bl) then
         tau_land_loc = ( gamma2 * ( tau_land_loc +                     &
-                                    rhokm_sp(0) * du_star(0) )         &
+                                    rhokm_sp(0) * du_star(0) +         &
+                                    dtau0 / fland )                    &
                                   + gamma1 * rhokm_sp(0) * du_1 ) /    &
                         (1.0_r_bl + gamma1 * rhokm_sp(0) * cq_cm_1 )
       else
